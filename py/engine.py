@@ -1254,6 +1254,38 @@ def verificar(txt):
             certo = set(sp.simplify(d) for d in dados) == set(sp.simplify(a) for a in alvo)
         elif tipo == 'matriz':
             return err('No Gauss, compara a tua matriz com os passos.')
+        elif tipo == 'edo':
+            d = dict(LOCAL); d.update({'C1': C1, 'C2': C2, 'C': C1})
+            txt2 = re.sub(r'^\s*y\s*(\(\s*x\s*\))?\s*=', '', txt)
+            v = parse_expr(_clean(txt2), local_dict=d, transformations=TRANSF)
+            yf = sp.Function('y')
+            certo = sp.checkodesol(ULTIMO['original'], sp.Eq(yf(x), v))[0]
+            if certo and ULTIMO.get('ics'):
+                for k_, val in ULTIMO['ics'].items():
+                    pt = k_.args[0] if not isinstance(k_, sp.Subs) else None
+                    if isinstance(k_, sp.Subs):
+                        ordem = k_.expr.derivative_count; pt = k_.point[0]
+                        lado = sp.diff(v, x, ordem).subs(x, pt)
+                    else:
+                        lado = v.subs(x, pt)
+                    if sp.simplify(lado - val) != 0:
+                        certo = False
+            return ok(certo=bool(certo))
+        elif tipo == 'valor':
+            v = P(txt)
+            certo = v == alvo
+            if not certo:
+                try:
+                    certo = sp.simplify(v - alvo) == 0
+                except Exception:
+                    certo = False
+            if not certo:
+                try:
+                    fa, fv = float(alvo), float(v)
+                    certo = abs(fv - fa) < 1e-3 * max(1, abs(fa))
+                except Exception:
+                    pass
+            return ok(certo=bool(certo))
         else:
             v = P(txt.replace('+ C', '').replace('+C', ''))
             if tipo == 'primitiva':
@@ -1305,6 +1337,441 @@ def parecido(tipo, expr_txt):
 
 
 # ===================================================================
+# EQUAÇÕES DIFERENCIAIS (EDO) – passos
+# ===================================================================
+C1, C2 = sp.symbols('C1 C2')
+
+
+def _edo_ics(ics):
+    yf = sp.Function('y')
+    cond = {}
+    for c in [c for c in re.split(r',(?![^()]*\))|;', str(ics)) if c.strip()]:
+        esq, val = c.split('=')
+        m = re.match(r"\s*y('*)\((.+)\)\s*$", esq)
+        if not m:
+            raise ValueError('condição inicial "%s" mal escrita (usa y(0)=1, y\'(0)=2)' % c.strip())
+        ordem, ponto = len(m.group(1)), P(m.group(2))
+        chave = yf(ponto) if ordem == 0 else sp.Derivative(yf(x), x, ordem).subs(x, ponto)
+        cond[chave] = P(val)
+    return cond
+
+
+def _sol_rhs(s):
+    return s.rhs if isinstance(s, sp.Eq) else s
+
+
+def _lin(termos):
+    """[(coef, "y''"), (coef, "y'"), (coef, "y")] → "y'' - 3\\,y' + 2\\,y" (sem 1·, sem + -)."""
+    out = ''
+    for c_, nome in termos:
+        c_ = sp.nsimplify(c_)
+        if c_ == 0:
+            continue
+        neg = c_.could_extract_minus_sign()
+        mag = -c_ if neg else c_
+        corpo = nome if mag == 1 else (r'\left(%s\right)' % L(mag) if mag.is_Add else L(mag)) + r'\,' + nome
+        out += (' - ' if neg else (' + ' if out else '')) + corpo if out or not neg else '-' + corpo
+    return out or '0'
+
+
+def _edo_latex(e):
+    """LaTeX de um lado da EDO com y, y', y'' (em vez de y(x) e d/dx), pela ordem habitual."""
+    Y = sp.Function('y')(x)
+    s3, s2, s1, s0 = sp.symbols(['y' + chr(39) * k for k in (3, 2, 1, 0)])
+    e = e.subs(sp.Derivative(Y, (x, 3)), s3).subs(sp.Derivative(Y, (x, 2)), s2).subs(sp.Derivative(Y, x), s1).subs(Y, s0)
+    return _latex(e, order='rev-lex').replace(r'\log', r'\ln')
+
+
+def _ics_latex(ics_txt):
+    partes = [c.strip().replace(' ', '') for c in re.split(r',(?![^()]*\))|;', str(ics_txt)) if c.strip()]
+    return r',\;'.join(c.replace('=', ' = ') for c in partes)
+
+
+def edo_passos(eq_txt, ics_txt=''):
+    try:
+        yf = sp.Function('y')
+        Y = yf(x)
+        eq = _edo_expr(eq_txt)
+        cond = _edo_ics(ics_txt) if str(ics_txt).strip() else {}
+        ordem = sp.ode_order(eq.lhs - eq.rhs, Y)
+        P_ = Passos()
+        enun = '%s = %s' % (_edo_latex(eq.lhs), _edo_latex(eq.rhs))
+        geral = sp.dsolve(eq, Y)
+        if isinstance(geral, list):
+            geral = geral[0]
+        hints = sp.classify_ode(eq, Y)
+        dy = sp.Symbol('y')
+        feito = False
+        if ordem == 1:
+            sol_dy = sp.solve(eq.lhs - eq.rhs, sp.Derivative(Y, x))
+            if sol_dy:
+                f = sp.simplify(sol_dy[0])
+                fy = f.subs(Y, dy)
+                P_.add('Escrever na forma $y\' = f(x, y)$', r"\frac{dy}{dx} = %s" % L(fy), '', 'Isola-se a derivada de um dos lados.', 0,
+                       pista='Começa por isolar y\'.')
+                if '1st_linear' in hints and not feito:
+                    pcoef = sp.simplify(-sp.diff(fy, dy))
+                    qcoef = sp.simplify(fy + pcoef * dy)
+                    if not qcoef.has(dy):
+                        P_.add('É uma EDO linear de 1.ª ordem', r"%s = %s" % (_lin([(1, "y'"), (pcoef, 'y')]), L(qcoef)), r"y' + p(x)\,y = q(x)",
+                               'O y e o y\' aparecem só no 1.º grau: resolve-se com um fator integrante.', 0, pista='Identifica p(x) e q(x).')
+                        mu = sp.simplify(sp.exp(sp.integrate(pcoef, x)))
+                        P_.add('Calcular o fator integrante', r"\mu(x) = e^{\int p(x)\,dx} = e^{\int %s\,dx} = %s" % (L(pcoef), L(mu)),
+                               r"\mu = e^{\int p\,dx}", 'Multiplicar pela função μ transforma o lado esquerdo na derivada de um produto.', 0,
+                               pista='μ = e elevado ao integral de p(x).')
+                        P_.add('Multiplicar a equação por μ', r"\left(%s\,y\right)' = %s" % (L(mu), L(sp.simplify(mu * qcoef))),
+                               r"(\mu y)' = \mu q", 'Pela regra do produto, μy\' + μ\'y = (μy)\'.', 0)
+                        integ = sp.integrate(sp.simplify(mu * qcoef), x)
+                        P_.add('Integrar os dois lados', r"%s\,y = %s + C_1" % (L(mu), L(sp.simplify(integ))), '', 'Não esquecer a constante de integração.', 0)
+                        P_.add('Isolar y', r"y = %s" % L(sp.simplify((integ + C1) / mu)), '', 'Divide-se tudo por μ.', 0)
+                        feito = True
+                if 'separable' in hints and not feito:
+                    g = sp.factor(fy)
+                    sep = sp.separatevars(g, symbols=[x, dy], dict=True)
+                    if sep and sep.get(dy) is not None:
+                        gx = sp.simplify(sep[x] * sep['coeff'])
+                        hy = sp.simplify(sep[dy])
+                        P_.add('É uma EDO de variáveis separáveis', r"\frac{dy}{dx} = %s \cdot %s" % (L(gx), L(hy)), r"y' = g(x)\,h(y)",
+                               'O lado direito é um produto de uma função só de x por uma só de y.', 0, pista='Separa: tudo o que tem y para um lado.')
+                        P_.add('Separar as variáveis', r"\frac{dy}{%s} = %s\,dx" % (L(hy), L(gx)), '', 'Passa-se h(y) a dividir e dx a multiplicar.', 0)
+                        iy = sp.integrate(1 / hy, dy)
+                        ix = sp.integrate(gx, x)
+                        P_.add('Integrar os dois lados', r"\int \frac{dy}{%s} = \int %s\,dx \;\Longrightarrow\; %s = %s + C_1" % (L(hy), L(gx), L(iy), L(ix)), '',
+                               'Primitiva de cada lado; junta-se uma única constante.', 0)
+                        feito = True
+        elif ordem == 2 and any(h.startswith('nth_linear_constant_coeff') for h in hints):
+            r = sp.Symbol('r')
+            d0 = sp.expand(eq.lhs - eq.rhs)
+            a2 = d0.coeff(sp.Derivative(Y, (x, 2)))
+            a1 = d0.coeff(sp.Derivative(Y, x))
+            resto = sp.expand(d0 - a2 * sp.Derivative(Y, (x, 2)) - a1 * sp.Derivative(Y, x))
+            a0 = resto.coeff(Y)
+            gx = sp.simplify(-(resto - a0 * Y))
+            carac = a2 * r ** 2 + a1 * r + a0
+            P_.add('EDO linear de 2.ª ordem com coeficientes constantes', r"%s = %s" % (_lin([(a2, "y''"), (a1, "y'"), (a0, 'y')]), L(gx)),
+                   r"a\,y'' + b\,y' + c\,y = g(x)", 'Primeiro resolve-se a equação homogénea (g = 0); depois procura-se uma solução particular.', 0,
+                   pista='Escreve a equação característica.')
+            raizes = sp.roots(sp.Poly(carac, r))
+            P_.add('Equação característica', r"%s = 0 \;\Longrightarrow\; %s" % (L(carac), r',\;'.join(r'r = %s' % L(k) + (r'\ (\text{dupla})' if m == 2 else '') for k, m in raizes.items())),
+                   r"y = e^{rx} \Rightarrow a r^2 + b r + c = 0", 'Experimenta-se y = e^{rx}: a EDO passa a uma equação do 2.º grau em r.', 0)
+            ks = list(raizes.items())
+            if len(ks) == 2 and all(k.is_real for k, _ in ks):
+                yh = C1 * sp.exp(ks[0][0] * x) + C2 * sp.exp(ks[1][0] * x)
+                caso = 'Duas raízes reais distintas'
+                regra = r"y_h = C_1 e^{r_1 x} + C_2 e^{r_2 x}"
+            elif len(ks) == 1:
+                k0 = ks[0][0]
+                yh = (C1 + C2 * x) * sp.exp(k0 * x)
+                caso = 'Raiz real dupla'
+                regra = r"y_h = (C_1 + C_2 x)\,e^{r x}"
+            else:
+                k0 = ks[0][0]
+                al, be = sp.re(k0), sp.Abs(sp.im(k0))
+                yh = sp.exp(al * x) * (C1 * sp.cos(be * x) + C2 * sp.sin(be * x))
+                caso = 'Raízes complexas $\\alpha \\pm \\beta i$'
+                regra = r"y_h = e^{\alpha x}\left(C_1 \cos\beta x + C_2 \sin\beta x\right)"
+            P_.add(caso + ': solução da homogénea', r"y_h = %s" % L(yh), regra, '', 0)
+            if gx != 0:
+                yp = sp.simplify(_sol_rhs(geral).subs({sp.Symbol('C1'): 0, sp.Symbol('C2'): 0}))
+                P_.add('Solução particular (coeficientes indeterminados)', r"y_p = %s" % L(yp), '',
+                       'Experimenta-se uma função do mesmo tipo de g(x) e acertam-se os coeficientes substituindo na EDO.', 0,
+                       pista='Tenta uma y_p parecida com o lado direito.')
+                P_.add('Solução geral = homogénea + particular', r"y = y_h + y_p = %s" % L(sp.simplify(yh + yp)), r"y = y_h + y_p", '', 0)
+            feito = True
+        if not feito:
+            P_.add('Classificar a EDO', r"\text{Tipo: } \texttt{%s}" % (hints[0].replace('_', r'\_') if hints else '?'), '',
+                   'Esta EDO não é de um dos tipos com passos detalhados (separável, linear de 1.ª ordem, 2.ª ordem com coeficientes constantes).', 0)
+        P_.add('Solução geral', L(geral), '', '', 0)
+        final = geral
+        if cond:
+            part = sp.dsolve(eq, Y, ics=cond)
+            if isinstance(part, list):
+                part = part[0]
+            consts = sorted(_sol_rhs(geral).free_symbols - {x}, key=str)
+            P_.add('Aplicar as condições iniciais', _ics_latex(ics_txt) + r"\;\Longrightarrow\; \text{calcular } " + ', '.join(L(c_) for c_ in consts), '',
+                   'Substitui-se cada condição na solução geral (e na derivada, se for o caso) e resolve-se o sistema em C₁, C₂.', 0,
+                   pista='Substitui x pelo ponto dado e iguala ao valor.')
+            P_.add('Solução particular', L(part), '', '', 0)
+            final = part
+        rhs = _sol_rhs(final)
+        g = grafico([('y(x)', rhs, '#2563eb')]) if not (rhs.free_symbols - {x}) else None
+        _guardar('edo', rhs, eq, x)
+        ULTIMO['ics'] = cond
+        return ok(enunciado=enun + (r',\quad ' + _ics_latex(ics_txt) if cond else ''),
+                  resultado=L(final), passos=P_.lista, grafico=g, tema='edo')
+    except Exception as ex:
+        return err('Não consegui resolver a EDO (%s). Escreve com y, y\', y\'\' e x, por exemplo: y\'\' + 4y = 0' % ex)
+
+
+# ===================================================================
+# ESTATÍSTICA – passos
+# ===================================================================
+def _numeros(txt):
+    s = _clean(str(txt), virgula=False).strip()
+    if ';' in s or '\n' in s:
+        s = re.sub(r'(?<=\d),(?=\d)', '.', s)   # vírgula decimal quando se separa com ; ou linhas
+        partes = re.split(r'[;\s]+', s)
+    else:
+        partes = re.split(r'[,\s]+', s)
+    out = []
+    for p_ in partes:
+        if p_.strip():
+            out.append(sp.nsimplify(P(p_.strip()), rational=True))
+    return out
+
+
+def _dec(v, n=4):
+    """Decimal com vírgula (até n casas, sem zeros à direita)."""
+    try:
+        f = float(v)
+        if abs(f - round(f)) < 1e-12:
+            return str(int(round(f)))
+        return (('%.' + str(n) + 'f') % f).rstrip('0').rstrip('.').replace('.', '{,}')
+    except Exception:
+        return L(v)
+
+
+def _dado(q):
+    """Valor dos dados como foi escrito: inteiro ou decimal (não fração)."""
+    return L(q) if sp.nsimplify(q).is_Integer else _dec(q, 6)
+
+
+def _ld(v):
+    """LaTeX exato e, se não for inteiro, ≈ decimal."""
+    v = sp.nsimplify(v)
+    if v.is_Integer:
+        return L(v)
+    return r'%s \approx %s' % (L(v), _dec(v))
+
+
+def _mediana(lst):
+    n = len(lst)
+    return lst[n // 2] if n % 2 else (lst[n // 2 - 1] + lst[n // 2]) / 2
+
+
+def estatistica(txt, modo='uma'):
+    try:
+        if modo == 'pares':
+            return _regressao(txt)
+        v = _numeros(txt)
+        n = len(v)
+        if n < 2:
+            return err('Escreve pelo menos dois valores, separados por espaços, vírgulas ou ;.')
+        P_ = Passos()
+        o = sorted(v)
+        P_.add('Ordenar os dados (n = %d)' % n, r',\;'.join(_dado(q) for q in o), '', 'Quase tudo (mediana, quartis, amplitude) parte dos dados ordenados.', 0)
+        soma = sum(o)
+        media = sp.Rational(soma) / n if soma.is_Rational else soma / n
+        P_.add('Média', (r'\bar{x} = \frac{\sum x_i}{n} = \frac{%s}{%d}' % (L(soma), n)) + ('' if sp.nsimplify(soma) / n == media and not (soma / n).is_Integer and sp.fraction(sp.nsimplify(media))[1] == n else ' = %s' % _ld(media)) + (r' \approx %s' % _dec(media) if sp.fraction(sp.nsimplify(media))[1] == n and not sp.nsimplify(media).is_Integer else ''), r'\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i',
+               'Soma de todos os valores a dividir pelo número de valores.', 0, pista='Soma tudo e divide por n.')
+        med = _mediana(o)
+        pos = (r'\text{posição } %d' % ((n + 1) // 2)) if n % 2 else (r'\text{média das posições } %d \text{ e } %d' % (n // 2, n // 2 + 1))
+        P_.add('Mediana', r'\tilde{x} = %s \quad (%s)' % (_ld(med), pos), '', 'Valor do meio dos dados ordenados (n ímpar) ou média dos dois do meio (n par).', 0)
+        cont = {}
+        for q in o:
+            cont[q] = cont.get(q, 0) + 1
+        mx = max(cont.values())
+        modas = [k for k, c in cont.items() if c == mx]
+        P_.add('Moda', (r',\;'.join(L(k) for k in modas) + r'\quad (\text{aparece } %d \text{ vezes})' % mx) if mx > 1 else r'\text{sem moda (todos os valores aparecem uma vez)}', '', '', 0)
+        P_.add('Amplitude', r'A = x_{máx} - x_{mín} = %s - %s = %s' % (L(o[-1]), L(o[0]), L(o[-1] - o[0])), '', '', 0)
+        desv = [(q - media) ** 2 for q in o]
+        sq = sp.nsimplify(sum(desv))
+        P_.add('Soma dos quadrados dos desvios', r'\sum (x_i - \bar{x})^2 = %s' % _ld(sq), '', 'Para cada valor: (valor − média)², e soma-se tudo.', 0)
+        s2 = sq / (n - 1)
+        sig2 = sq / n
+        P_.add('Variância', r's^2 = \frac{%s}{%d} = %s \qquad \sigma^2 = \frac{%s}{%d} = %s' % (L(sq), n - 1, _ld(s2), L(sq), n, _ld(sig2)),
+               r's^2 = \frac{\sum (x_i-\bar{x})^2}{n-1}', 's² é a variância amostral (divide por n − 1); σ² a populacional (divide por n). Em estatística inferencial usa-se s².', 0)
+        P_.add('Desvio padrão', r's = \sqrt{s^2} \approx %s \qquad \sigma \approx %s' % (_dec(sp.sqrt(s2)), _dec(sp.sqrt(sig2))), r's = \sqrt{s^2}', '', 0)
+        inf, sup = (o[:n // 2], o[n // 2 + 1:]) if n % 2 else (o[:n // 2], o[n // 2:])
+        if len(inf) >= 1 and len(sup) >= 1:
+            q1, q3 = _mediana(inf), _mediana(sup)
+            P_.add('Quartis e amplitude interquartil', r'Q_1 = %s,\; Q_3 = %s,\; AIQ = Q_3 - Q_1 = %s' % (_ld(q1), _ld(q3), _ld(q3 - q1)), '',
+                   'Q₁ e Q₃ são as medianas da metade inferior e da metade superior (sem a mediana, se n for ímpar). Há outros métodos: a calculadora pode dar valores ligeiramente diferentes.', 0)
+        _guardar('valor', media, None, x)
+        res = r'\bar{x} = %s,\; \tilde{x} = %s,\; s \approx %s' % (_ld(media), _ld(med), _dec(sp.sqrt(s2)))
+        return ok(enunciado=r'\text{Dados: } ' + r',\;'.join(_dado(q) for q in v), resultado=res, passos=P_.lista, grafico=None, tema='estatistica')
+    except Exception as ex:
+        return err('Não consegui ler os dados (%s). Separa os valores com espaços ou ; (e usa vírgula decimal só com ;).' % ex)
+
+
+def _regressao(txt):
+    linhas = [l_ for l_ in re.split(r'\n', str(txt).strip()) if l_.strip()]
+    xs, ys = [], []
+    if len(linhas) == 2 and len(_numeros(linhas[0])) > 2:
+        xs, ys = _numeros(linhas[0]), _numeros(linhas[1])
+    else:
+        for l_ in linhas:
+            par = _numeros(l_.replace('(', ' ').replace(')', ' ')) if ';' in l_ else _numeros(l_)
+            if len(par) != 2:
+                return err('Na regressão, escreve um par por linha: x ; y (ou duas linhas: todos os x e depois todos os y).')
+            xs.append(par[0]); ys.append(par[1])
+    n = len(xs)
+    if n < 3 or len(ys) != n:
+        return err('São precisos pelo menos 3 pares (x, y).')
+    P_ = Passos()
+    P_.add('Dados (n = %d pares)' % n, r',\;'.join(r'(%s;\,%s)' % (_dado(a_), _dado(b_)) for a_, b_ in zip(xs, ys)), '', '', 0)
+    mx, my = sum(xs) / n, sum(ys) / n
+    P_.add('Médias', r'\bar{x} = %s,\quad \bar{y} = %s' % (_ld(mx), _ld(my)), '', '', 0)
+    sxx = sp.nsimplify(sum((a_ - mx) ** 2 for a_ in xs))
+    syy = sp.nsimplify(sum((b_ - my) ** 2 for b_ in ys))
+    sxy = sp.nsimplify(sum((a_ - mx) * (b_ - my) for a_, b_ in zip(xs, ys)))
+    P_.add('Somas dos desvios', r'S_{xx} = %s,\quad S_{yy} = %s,\quad S_{xy} = %s' % (_ld(sxx), _ld(syy), _ld(sxy)),
+           r'S_{xy} = \sum (x_i-\bar{x})(y_i-\bar{y})', 'Medem quanto x e y variam, sozinhos e em conjunto.', 0, pista='Calcula Sxx e Sxy.')
+    if sxx == 0:
+        return err('Todos os x são iguais: não há reta de regressão.')
+    b = sxy / sxx
+    a = my - b * mx
+    P_.add('Declive e ordenada na origem', r'b = \frac{S_{xy}}{S_{xx}} = %s,\quad a = \bar{y} - b\,\bar{x} = %s' % (_ld(b), _ld(a)),
+           r'\hat{y} = a + b\,x', 'Reta dos mínimos quadrados: a que minimiza a soma dos quadrados dos erros verticais.', 0)
+    if syy != 0:
+        r_ = sxy / sp.sqrt(sxx * syy)
+        forca = 'forte' if abs(float(r_)) >= 0.8 else 'moderada' if abs(float(r_)) >= 0.5 else 'fraca'
+        P_.add('Coeficiente de correlação', r'r = \frac{S_{xy}}{\sqrt{S_{xx} S_{yy}}} \approx %s,\quad r^2 \approx %s' % (_dec(r_), _dec(r_ ** 2)), '',
+               'r entre −1 e 1. Aqui a relação linear é %s e %s.' % (forca, 'positiva' if r_ > 0 else 'negativa'), 0)
+    reta = a + b * x
+    _guardar('valor', b, None, x)
+    lo, hi = float(min(xs)), float(max(xs))
+    m_ = (hi - lo) * 0.15 or 1
+    g = grafico([('reta de regressão', reta, '#dc2626')], janela=(lo - m_, hi + m_))
+    if g:
+        g['pontos'] = [[float(a_), float(b_)] for a_, b_ in zip(xs, ys)]
+    return ok(enunciado=r'\text{Regressão linear de } %d \text{ pares}' % n, resultado=r'\hat{y} = %s %s %s\,x' % (_dec(a), '+' if b >= 0 else '-', _dec(abs(b))),
+              passos=P_.lista, grafico=g, tema='estatistica')
+
+
+# ===================================================================
+# GRÁFICOS INTERATIVOS – várias funções, parâmetros, zeros, extremos, interseções
+# ===================================================================
+PARAMS_OK = ['a', 'b', 'c', 'd', 'k', 'm', 'n', 'p', 'q', 'h']
+
+
+def _func_param(txt, params):
+    s = str(txt).strip()
+    s = re.sub(r'^\s*[a-zA-Z]\w*\s*\(\s*x\s*\)\s*=', '', s)   # aceita "f(x) = …"
+    s = re.sub(r'^\s*y\s*=', '', s)
+    d = dict(LOCAL)
+    for k_ in PARAMS_OK:
+        d[k_] = sp.Symbol(k_)
+    e = parse_expr(_clean(s), local_dict=d, transformations=TRANSF)
+    livres = sorted([str(q) for q in e.free_symbols if str(q) != 'x'])
+    return e, livres
+
+
+def _bisseccao(f, a, b, n=60):
+    fa = f(a)
+    for _ in range(n):
+        m_ = (a + b) / 2
+        fm = f(m_)
+        if fa * fm <= 0:
+            b = m_
+        else:
+            a, fa = m_, fm
+    return (a + b) / 2
+
+
+def _raizes_num(f, a, b, n=800):
+    out = []
+    xs_ = [a + (b - a) * k / n for k in range(n + 1)]
+    prev = None
+    for xv in xs_:
+        try:
+            yv = f(xv)
+            if isinstance(yv, complex) or yv != yv or abs(yv) == float('inf'):
+                yv = None
+        except Exception:
+            yv = None
+        if yv is not None and prev is not None:
+            px, py_ = prev
+            if py_ == 0:
+                out.append(px)
+            elif py_ * yv < 0 and abs(py_ - yv) < 1e3:
+                try:
+                    out.append(_bisseccao(f, px, xv))
+                except Exception:
+                    pass
+        prev = (xv, yv) if yv is not None else None
+    res = []
+    for r_ in out:
+        if not res or abs(r_ - res[-1]) > (b - a) * 1e-4:
+            res.append(r_)
+    return res[:30]
+
+
+def graficos(lista_json, params_json='{}', a='-10', b='10', analisar='1'):
+    try:
+        lista = json.loads(lista_json)
+        params = {k_: float(v_) for k_, v_ in json.loads(params_json or '{}').items()}
+        a, b = float(a), float(b)
+        cores = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2']
+        curvas, detetados, pontos, fs = [], [], [], []
+        for i, txt in enumerate(lista):
+            if not str(txt).strip():
+                curvas.append(None); fs.append(None)
+                continue
+            try:
+                e, livres = _func_param(txt, params)
+            except Exception as ex:
+                curvas.append({'erro': 'Não percebi: %s' % txt}); fs.append(None)
+                continue
+            for k_ in livres:
+                if k_ not in detetados:
+                    detetados.append(k_)
+            es = e.subs({sp.Symbol(k_): sp.nsimplify(params.get(k_, 1)) for k_ in livres})
+            pts = amostra(es, x, a, b, 600)
+            if pts is None:
+                curvas.append({'erro': 'A função só pode depender de x e de parâmetros (a, b, c, k…).'}); fs.append(None)
+                continue
+            curvas.append({'pontos': pts, 'latex': _limpa(L(e)), 'cor': cores[i % len(cores)]})
+            try:
+                fs.append((sp.lambdify(x, es, modules=['math']), es, i))
+            except Exception:
+                fs.append(None)
+        if analisar == '1':
+            for item in fs:
+                if not item:
+                    continue
+                f, es, i = item
+                cor = cores[i % len(cores)]
+                for r_ in _raizes_num(f, a, b):
+                    pontos.append({'x': r_, 'y': 0.0, 'tipo': 'zero', 'f': i, 'cor': cor})
+                try:
+                    d1 = sp.lambdify(x, sp.diff(es, x), modules=['math'])
+                    for r_ in _raizes_num(d1, a, b):
+                        try:
+                            yv = float(f(r_)); d2 = float(sp.diff(es, x, 2).subs(x, r_))
+                            pontos.append({'x': r_, 'y': yv, 'tipo': 'mínimo' if d2 > 0 else 'máximo' if d2 < 0 else 'estacionário', 'f': i, 'cor': cor})
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            vivos = [q for q in fs if q]
+            for i1 in range(len(vivos)):
+                for i2 in range(i1 + 1, len(vivos)):
+                    f1, f2 = vivos[i1][0], vivos[i2][0]
+                    for r_ in _raizes_num(lambda t_: f1(t_) - f2(t_), a, b):
+                        try:
+                            pontos.append({'x': r_, 'y': float(f1(r_)), 'tipo': 'interseção', 'f': [vivos[i1][2], vivos[i2][2]], 'cor': '#111827'})
+                        except Exception:
+                            pass
+        return json.dumps({'ok': True, 'curvas': curvas, 'parametros': detetados, 'pontos': pontos[:80]}, ensure_ascii=False)
+    except Exception as ex:
+        return err('Erro nos gráficos (%s).' % ex)
+
+
+def numero(txt):
+    """Valor numérico de uma expressão (ex.: "3/8", "C(5,2)/32", "0,375"). Usado no Tutor."""
+    try:
+        t_ = str(txt).strip()
+        if '(' not in t_:
+            t_ = re.sub(r'(?<=\d),(?=\d)', '.', t_)   # vírgula decimal (fora de funções)
+        t_ = re.sub(r'\bC\s*\(', 'binomial(', t_)
+        e_ = parse_expr(_clean(t_, virgula=False), local_dict=LOCAL, transformations=TRANSF)
+        return ok(valor=float(sp.N(e_)))
+    except Exception as ex:
+        return err('Não percebi o número (%s).' % ex)
+
+
+# ===================================================================
 # Pré-visualização do que o aluno escreve
 # ===================================================================
 def previsualizar(txt):
@@ -1328,4 +1795,8 @@ def resolver(tipo, a='', b='', c='', d=''):
         return equacao(a, b or 'x')
     if tipo == 'gauss':
         return gauss(a, b != 'nao')
+    if tipo == 'edo':
+        return edo_passos(a, b)
+    if tipo == 'estat':
+        return estatistica(a, b or 'uma')
     return err('Tipo desconhecido')

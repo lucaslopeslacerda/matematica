@@ -16,6 +16,8 @@
   <nav class="nav">
     <a href="#solver" data-vista="solver">Resolver</a>
     <a href="#cas" data-vista="cas">Calculadora CAS</a>
+    <a href="#tutor" data-vista="tutor">Tutor</a>
+    <a href="#graficos" data-vista="graficos">Gráficos</a>
     <a href="guias/index.html">Guias de estudo</a>
     <a href="#definicoes" data-vista="definicoes">Definições</a>
   </nav>
@@ -35,16 +37,19 @@
       <button data-tipo="limite">Limite</button>
       <button data-tipo="equacao">Equação</button>
       <button data-tipo="gauss">Sistema / Matriz (Gauss)</button>
+      <button data-tipo="edo">Equação diferencial</button>
+      <button data-tipo="estat">Estatística</button>
     </div>
 
     <div class="linha">
       <div class="campo grande" id="c-expr"><label id="l-expr">Função</label><input id="expr" placeholder="ex.: x^2*sen(x)" autocomplete="off" spellcheck="false"></div>
-      <div class="campo grande" id="c-mat" hidden><label>Matriz (linhas separadas por ; ou mudança de linha)</label><textarea id="mat" placeholder="1 2 1 4&#10;2 -1 3 9&#10;3 1 -2 1"></textarea></div>
+      <div class="campo grande" id="c-mat" hidden><label id="l-mat">Matriz (linhas separadas por ; ou mudança de linha)</label><textarea id="mat" placeholder="1 2 1 4&#10;2 -1 3 9&#10;3 1 -2 1"></textarea></div>
       <div class="campo" id="c-var"><label>Variável</label><input id="var" value="x"></div>
       <div class="campo" id="c-ordem"><label>Ordem</label><select id="ordem"><option>1</option><option>2</option><option>3</option></select></div>
       <div class="campo" id="c-a" hidden><label id="l-a">Limite inferior</label><input id="ca" placeholder="vazio = indefinido"></div>
       <div class="campo" id="c-b" hidden><label>Limite superior</label><input id="cb"></div>
       <div class="campo" id="c-lado" hidden><label>Lado</label><select id="lado"><option value="">ambos</option><option value="+">direita (x→a⁺)</option><option value="-">esquerda (x→a⁻)</option></select></div>
+      <div class="campo" id="c-est" hidden><label>Tipo de dados</label><select id="est-modo"><option value="uma">Uma variável (média, mediana, desvio padrão…)</option><option value="pares">Pares (x, y): regressão linear</option></select></div>
       <div class="campo" id="c-aum" hidden><label>Tipo</label><select id="aum"><option value="sim">Sistema (última coluna = termos independentes)</option><option value="nao">Só matriz (escalonar + determinante)</option></select></div>
     </div>
     <div class="previa" id="previa"></div>
@@ -97,22 +102,28 @@
   </div>
 </section>
 
+<!-- ================= TUTOR ================= -->
+<section class="vista" id="v-tutor">
+  <h1>Tutor</h1>
+  <p class="sub">Escolhe o tema: a IA explica o essencial e propõe exercícios, e <b>a correção é feita pelo motor matemático do site</b>, por isso o “certo/errado” é fiável. Sem IA, treinas com exercícios gerados pelo próprio site.</p>
+  <div id="tutor-app"></div>
+</section>
+
+<!-- ================= GRÁFICOS ================= -->
+<section class="vista" id="v-graficos">
+  <h1>Gráficos interativos</h1>
+  <p class="sub">Escreve até 6 funções. Letras como <code>a</code>, <code>b</code> ou <code>k</code> viram deslizadores. Arrasta o gráfico para o mover e usa os botões para fazer zoom. Os zeros, extremos e interseções aparecem marcados.</p>
+  <div id="graficos-app"></div>
+</section>
+
 <!-- ================= DEFINIÇÕES ================= -->
 <section class="vista" id="v-definicoes">
   <h1>Definições</h1>
   <div class="cartao">
-    <h3 style="margin-top:0">Inteligência artificial gratuita (fotos e "não percebi este passo")</h3>
-    <p>As fotografias e as explicações extra usam a API gratuita do Google Gemini. <b>Não tem custo e não pede cartão.</b> Os cálculos continuam a ser feitos pelo motor matemático do site; a IA só lê a foto e explica por palavras.</p>
-    <ol>
-      <li>Abre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e entra com a tua conta Google.</li>
-      <li>Carrega em <b>Create API key</b> e copia a chave.</li>
-      <li>Cola-a aqui em baixo. Fica guardada só neste browser.</li>
-    </ol>
-    <div class="def-campo campo"><label>Chave da API Gemini</label><input id="def-chave" type="password" placeholder="AIza…"></div>
-    <div class="def-campo campo"><label>Modelo</label><input id="def-modelo" value="gemini-2.5-flash"><span class="ajuda">Se a Google mudar os nomes dos modelos, troca aqui (ex.: gemini-2.5-flash-lite).</span></div>
-    <div class="botoes"><button class="btn" id="def-guardar">Guardar</button><button class="btn sec" id="def-testar">Testar ligação</button></div>
-    <p id="def-msg"></p>
-    <p class="info">No plano gratuito, a Google pode usar o que envias para melhorar os seus produtos. Não envies fotos com dados pessoais.</p>
+    <h3 style="margin-top:0">Inteligência artificial (fotos, "não percebi este passo" e Tutor)</h3>
+    <p>Escolhe a IA: <b>Gemini</b> (gratuito, sem cartão), <b>Claude</b> ou <b>ChatGPT</b> (pagos por utilização; a subscrição do Claude.ai ou do ChatGPT não inclui a API). Os cálculos continuam a ser feitos pelo motor matemático do site: a IA só lê fotos, explica e propõe exercícios.</p>
+    <div id="ia-def"></div>
+    <p class="info">Não envies fotos com dados pessoais.</p>
   </div>
 </section>
 </main>
@@ -121,6 +132,8 @@
 <script src="js/grafico.js"></script>
 <script src="js/colar.js"></script>
 <script src="js/engine_src.js"></script>
+<script src="js/ia.js"></script>
 <script src="js/app.js"></script>
+<script src="js/extras.js"></script>
 </body>
 </html>

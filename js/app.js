@@ -43,16 +43,18 @@
   function mostrarVista() {
     const h = location.hash.replace('#', '') || 'solver';
     const [nome, query] = h.split('?');
-    const vista = ['solver', 'cas', 'definicoes'].includes(nome) ? nome : 'solver';
+    const vista = ['solver', 'cas', 'tutor', 'graficos', 'definicoes'].includes(nome) ? nome : 'solver';
     $$('.vista').forEach(v => v.classList.toggle('ativa', v.id === 'v-' + vista));
     $$('.nav a[data-vista]').forEach(a => a.classList.toggle('ativo', a.dataset.vista === vista));
     if (vista === 'solver' && query) {
       const p = new URLSearchParams(query);
       const run = () => {
         escolherTipo(p.get('tipo') || 'derivada');
-        if (p.get('tipo') === 'gauss') $('#mat').value = (p.get('a') || '').replace(/;/g, '\n'); else $('#expr').value = p.get('a') || '';
-        if (p.get('b')) (p.get('tipo') === 'limite' ? $('#ca') : $('#ca')).value = p.get('b');
-        if (p.get('c')) $('#cb').value = p.get('c');
+        if (p.get('tipo') === 'gauss') $('#mat').value = (p.get('a') || '').replace(/;/g, '\n');
+        else if (p.get('tipo') === 'estat') { $('#mat').value = p.get('a') || ''; if (p.get('c')) $('#est-modo').value = p.get('c'); }
+        else $('#expr').value = p.get('a') || '';
+        $('#ca').value = p.get('b') || '';
+        if (p.get('c') && p.get('tipo') !== 'estat') $('#cb').value = p.get('c');
         if (p.get('treino')) $('#modo-treino').checked = true;
         history.replaceState(null, '', '#solver');
         resolver();
@@ -60,6 +62,7 @@
       if (motor) run(); else pendente = run;
     }
     if (vista === 'cas') setTimeout(() => $('#cas-in').focus(), 50);
+    if (window.MAT_EXTRAS) window.MAT_EXTRAS.aoMostrar(vista);
   }
   window.addEventListener('hashchange', mostrarVista);
 
@@ -70,24 +73,32 @@
     limite: [['(x^2-1)/(x-1)', '1'], ['sen(x)/x', '0'], ['(3x^2+1)/(2x^2-x)', 'oo'], ['(1+1/x)^x', 'oo'], ['(e^x-1)/x', '0']],
     equacao: ['x^2-5x+6=0', '2x+3=7', 'x^3-6x^2+11x-6=0', '2^x=8', 'sen(x)=1/2'],
     gauss: ['1 2 1 4; 2 -1 3 9; 3 1 -2 1', '1 1 2; 2 2 5', '1 1 1 3; 2 2 2 6; 1 -1 0 0', '2 1; 4 3'],
+    edo: [["y' + 2y = e^x", ''], ["y' = x*y", 'y(0)=2'], ["y'' - 3y' + 2y = 0", ''], ["y'' + 4y = 0", "y(0)=1, y'(0)=0"], ["y'' - 2y' + y = x", '']],
+    estat: [['2 4 4 5 7 9', 'uma'], ['12; 15,5; 14; 18; 15,5; 20', 'uma'], ['1 2\n2 4\n3 5\n4 4\n5 5', 'pares']],
   };
   let tipo = 'derivada';
   function escolherTipo(t) {
     tipo = t;
     $$('#tipos button').forEach(b => b.classList.toggle('ativo', b.dataset.tipo === t));
     const mostra = (id, v) => { $(id).hidden = !v; };
-    mostra('#c-expr', t !== 'gauss'); mostra('#c-mat', t === 'gauss');
-    mostra('#c-var', t !== 'gauss'); mostra('#c-ordem', t === 'derivada');
-    mostra('#c-a', t === 'integral' || t === 'limite'); mostra('#c-b', t === 'integral');
-    mostra('#c-lado', t === 'limite'); mostra('#c-aum', t === 'gauss');
-    $('#l-expr').textContent = t === 'equacao' ? 'Equação' : 'Função';
-    $('#l-a').textContent = t === 'limite' ? 'x tende para' : 'Limite inferior (opcional)';
-    $('#ca').placeholder = t === 'limite' ? 'ex.: 0, 2, oo, -oo' : 'vazio = primitiva';
-    $('#expr').placeholder = t === 'equacao' ? 'ex.: x^2-5x+6=0' : 'ex.: ' + EXEMPLOS[t]?.[0];
-    $('#exemplos').innerHTML = 'Exemplos: ' + EXEMPLOS[t].map((e, i) => `<button data-i="${i}">${esc(Array.isArray(e) ? e[0] + '  (x→' + e[1] + ')' : e)}</button>`).join('');
+    const comMat = t === 'gauss' || t === 'estat';
+    mostra('#c-expr', !comMat); mostra('#c-mat', comMat);
+    mostra('#c-var', !comMat && t !== 'edo'); mostra('#c-ordem', t === 'derivada');
+    mostra('#c-a', t === 'integral' || t === 'limite' || t === 'edo'); mostra('#c-b', t === 'integral');
+    mostra('#c-lado', t === 'limite'); mostra('#c-aum', t === 'gauss'); mostra('#c-est', t === 'estat');
+    $('#l-expr').textContent = t === 'equacao' ? 'Equação' : t === 'edo' ? "Equação diferencial (usa y, y', y'')" : 'Função';
+    $('#l-mat').textContent = t === 'estat' ? 'Dados (separados por espaços; com vírgula decimal, separa com ;)' : 'Matriz (linhas separadas por ; ou mudança de linha)';
+    $('#mat').placeholder = t === 'estat' ? '2 4 4 5 7 9\n(regressão: um par por linha, ex.: 1 2)' : '1 2 1 4\n2 -1 3 9\n3 1 -2 1';
+    $('#l-a').textContent = t === 'limite' ? 'x tende para' : t === 'edo' ? 'Condições iniciais (opcional)' : 'Limite inferior (opcional)';
+    $('#ca').placeholder = t === 'limite' ? 'ex.: 0, 2, oo, -oo' : t === 'edo' ? "ex.: y(0)=1, y'(0)=0" : 'vazio = primitiva';
+    $('#expr').placeholder = t === 'equacao' ? 'ex.: x^2-5x+6=0' : 'ex.: ' + (Array.isArray(EXEMPLOS[t]?.[0]) ? EXEMPLOS[t][0][0] : EXEMPLOS[t]?.[0]);
+    const rot = (e) => !Array.isArray(e) ? e : t === 'edo' ? e[0] + (e[1] ? '  (' + e[1] + ')' : '') : t === 'estat' ? e[0].replace(/\n/g, ' | ') + (e[1] === 'pares' ? '  (regressão)' : '') : e[0] + '  (x→' + e[1] + ')';
+    $('#exemplos').innerHTML = 'Exemplos: ' + EXEMPLOS[t].map((e, i) => `<button data-i="${i}">${esc(rot(e))}</button>`).join('');
     $$('#exemplos button').forEach(b => b.onclick = () => {
       const e = EXEMPLOS[t][+b.dataset.i];
-      if (t === 'gauss') { $('#mat').value = e.replace(/; /g, '\n'); $('#aum').value = e.split(';')[0].trim().split(/\s+/).length > 2 || e.includes('5') ? 'sim' : 'nao'; }
+      if (t === 'estat') { $('#mat').value = e[0]; $('#est-modo').value = e[1]; }
+      else if (t === 'edo') { $('#expr').value = e[0]; $('#ca').value = e[1]; }
+      else if (t === 'gauss') { $('#mat').value = e.replace(/; /g, '\n'); $('#aum').value = e.split(';')[0].trim().split(/\s+/).length > 2 || e.includes('5') ? 'sim' : 'nao'; }
       else if (Array.isArray(e)) { $('#expr').value = e[0]; $('#ca').value = e[1]; }
       else { $('#expr').value = e; $('#ca').value = ''; $('#cb').value = ''; }
       atualizarPrevia(); resolver();
@@ -100,7 +111,7 @@
   function atualizarPrevia() {
     clearTimeout(tPrevia);
     tPrevia = setTimeout(() => {
-      if (!motor || tipo === 'gauss') { $('#previa').innerHTML = ''; return; }
+      if (!motor || tipo === 'gauss' || tipo === 'estat' || tipo === 'edo') { $('#previa').innerHTML = ''; return; }
       const v = $('#expr').value.trim();
       if (!v) { $('#previa').innerHTML = ''; return; }
       const r = chamar('previsualizar', v);
@@ -113,6 +124,8 @@
 
   function dadosAtuais() {
     if (tipo === 'gauss') return [tipo, $('#mat').value, $('#aum').value];
+    if (tipo === 'estat') return [tipo, $('#mat').value, $('#est-modo').value];
+    if (tipo === 'edo') return [tipo, $('#expr').value, $('#ca').value];
     if (tipo === 'derivada') return [tipo, $('#expr').value, $('#var').value, $('#ordem').value];
     if (tipo === 'integral') return [tipo, $('#expr').value, $('#var').value, $('#ca').value, $('#cb').value];
     if (tipo === 'limite') return [tipo, $('#expr').value, $('#var').value, $('#ca').value || '0', $('#lado').value];
@@ -180,7 +193,7 @@
 
   function topo() {
     const t = atual.dados[0];
-    return atual.enunciado + (t === 'gauss' || t === 'equacao' ? ' \\;\\Longrightarrow\\; ' : ' = ') + atual.resultado;
+    return atual.enunciado + (['gauss', 'equacao', 'edo', 'estat'].includes(t) ? ' \\;\\Longrightarrow\\; ' : ' = ') + atual.resultado;
   }
 
   function desenharPassos() {
@@ -253,13 +266,14 @@
       gr.area(f, g.area.a, g.area.b);
       gr.verticais.push({ x: g.area.a, rotulo: 'a' }, { x: g.area.b, rotulo: 'b' });
     }
+    (g.pontos || []).forEach(([px, py]) => gr.ponto(px, py, { cor: '#111827', raio: 4 }));
     gr.desenhar();
   }
 
   // ---------------------------------------------------------------- Modo treino
   function blocoTreino() {
     return `<div class="treino"><b>Modo treino:</b> resolve no caderno e escreve o resultado final. Se errares, pede uma pista ou vê o próximo passo.
-      <div class="linha" style="margin-top:8px"><div class="campo grande"><input id="treino-in" placeholder="${tipo === 'equacao' ? 'ex.: x=2; x=3' : tipo === 'integral' ? 'ex.: x^3/3 (o +C é opcional)' : 'a tua resposta'}"></div>
+      <div class="linha" style="margin-top:8px"><div class="campo grande"><input id="treino-in" placeholder="${tipo === 'equacao' ? 'ex.: x=2; x=3' : tipo === 'integral' ? 'ex.: x^3/3 (o +C é opcional)' : tipo === 'edo' ? 'ex.: C1*e^(2x) + C2*e^x' : tipo === 'estat' ? 'a média (na regressão, o declive b)' : 'a tua resposta'}"></div>
       <button class="btn" id="treino-ok">Verificar</button><button class="btn cinza" id="treino-ver">Ver solução</button></div>
       <div class="previa" id="treino-previa"></div><div id="treino-msg"></div></div>`;
   }
@@ -286,20 +300,13 @@
     atualizarPrevia(); resolver();
   }
 
-  // ---------------------------------------------------------------- IA gratuita (Gemini)
-  const chave = () => localStorage.getItem('geminiChave') || '';
-  const modelo = () => localStorage.getItem('geminiModelo') || 'gemini-2.5-flash';
-  async function gemini(partes, json = false) {
-    if (!chave()) throw new Error('SEM_CHAVE');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo())}:generateContent`;
-    const corpo = { contents: [{ role: 'user', parts: partes }] };
-    if (json) corpo.generationConfig = { responseMimeType: 'application/json', temperature: 0 };
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave() }, body: JSON.stringify(corpo) });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error?.message || ('Erro ' + r.status));
-    return (d.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+  // ---------------------------------------------------------------- IA (Claude, Gemini ou ChatGPT — js/ia.js)
+  async function gemini(partes, json = false) { // nome antigo: agora usa a IA escolhida em Definições
+    if (!IA.pronto()) throw new Error('SEM_CHAVE');
+    const conteudo = partes.map(p => p.inline_data ? { tipo: 'imagem', mime: p.inline_data.mime_type, base64: p.inline_data.data } : { tipo: 'texto', texto: p.text });
+    return IA.pedir({ mensagens: [{ role: 'user', conteudo }], json });
   }
-  const semChave = `<div class="aviso">Para usar isto, cria uma chave gratuita em <a href="#definicoes">Definições</a> (2 minutos, sem custo).</div>`;
+  const semChave = `<div class="aviso">Para usar isto, escolhe a IA e cola a chave em <a href="#definicoes">Definições</a> (o Gemini é gratuito).</div>`;
 
   async function explicarPasso(p, i, saida) {
     saida.innerHTML = '<div class="ia">A pensar…</div>';
@@ -388,18 +395,13 @@ Se houver várias alíneas, escolhe a primeira. Se for um sistema de equações 
   }
 
   // ---------------------------------------------------------------- Definições
-  $('#def-chave').value = chave();
-  $('#def-modelo').value = modelo();
-  $('#def-guardar').onclick = () => {
-    localStorage.setItem('geminiChave', $('#def-chave').value.trim());
-    localStorage.setItem('geminiModelo', $('#def-modelo').value.trim() || 'gemini-2.5-flash');
-    $('#def-msg').innerHTML = '<span class="ok-msg">Guardado neste browser.</span>';
-  };
-  $('#def-testar').onclick = async () => {
-    $('#def-guardar').click();
-    $('#def-msg').textContent = 'A testar…';
-    try { const t = await gemini([{ text: 'Responde só: OK' }]); $('#def-msg').innerHTML = `<span class="ok-msg">Ligação a funcionar (${esc(t.trim().slice(0, 20))}).</span>`; }
-    catch (e) { $('#def-msg').innerHTML = `<span class="erro-msg">${esc(e.message === 'SEM_CHAVE' ? 'Falta a chave.' : e.message)}</span>`; }
+  IA.montarDefinicoes($('#ia-def'));
+
+  // para js/extras.js (Tutor e Gráficos)
+  window.MAT = {
+    chamar, tex, esc, renderMathIn, EXEMPLOS, semChave, gemini,
+    motorPronto: () => !!motor,
+    aoMotor: (fn) => { if (motor) fn(); else { const ant = pendente; pendente = () => { if (ant) ant(); fn(); }; } },
   };
 
   // ---------------------------------------------------------------- Calculadora CAS (disposição TI-Nspire CX II CAS)
