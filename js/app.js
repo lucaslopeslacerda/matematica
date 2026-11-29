@@ -300,7 +300,7 @@
     atualizarPrevia(); resolver();
   }
 
-  // ---------------------------------------------------------------- IA (Claude, Gemini ou ChatGPT — js/ia.js)
+  // ---------------------------------------------------------------- IA (Gemini, ChatGPT, Claude, Qwen ou DeepSeek — js/ia.js)
   async function gemini(partes, json = false) { // nome antigo: agora usa a IA escolhida em Definições
     if (!IA.pronto()) throw new Error('SEM_CHAVE');
     const conteudo = partes.map(p => p.inline_data ? { tipo: 'imagem', mime: p.inline_data.mime_type, base64: p.inline_data.data } : { tipo: 'texto', texto: p.text });
