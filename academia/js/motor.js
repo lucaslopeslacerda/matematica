@@ -214,9 +214,20 @@
   // ------------------------------------------------------------------ plano do dia
   function xpHoje(E, hoje) { return E.xp[diaTxt(hoje)] || 0; }
 
+  /* tópicos do alvo: um tópico (e o caminho até ele) ou a matéria de um teste (1, 2 ou 'exame') */
+  function alvoIds(E, C) {
+    if (!E.alvo) return null;
+    let base = [];
+    if (E.alvo.id && mapa(C)[E.alvo.id]) base = [E.alvo.id];
+    else if (E.alvo.teste) base = C.topicos.filter(t => E.alvo.teste === 'exame' ? t.teste >= 1 : t.teste === E.alvo.teste).map(t => t.id);
+    const out = new Set(base);
+    for (const id of base) antepassados(C, id).forEach(a => out.add(a));
+    return out;
+  }
+
   function prioridadeLicoes(E, C, hoje) {
     const prof = profundidade(C);
-    const alvoSet = E.alvo ? new Set([...antepassados(C, E.alvo.id), E.alvo.id]) : null;
+    const alvoSet = alvoIds(E, C);
     const nDesc = Object.fromEntries(C.topicos.map(t => [t.id, descendentes(C, t.id).size]));
     return C.topicos
       .filter(t => E.topicos[t.id].estado === 'disponivel' && E.topicos[t.id].adiadoAte !== hoje)
@@ -330,7 +341,8 @@
     const soma = xp14.slice(14 - diasDeUso).reduce((a, d) => a + d.xp, 0);
     const media = diasDeUso >= 3 ? soma / diasDeUso : 0;
     const falta = C.topicos.filter(t => E.topicos[t.id].estado !== 'aprendido').reduce((a, t) => a + t.xp, 0);
-    const alvoFalta = E.alvo ? [...antepassados(C, E.alvo.id), E.alvo.id].filter(id => E.topicos[id].estado !== 'aprendido').reduce((a, id) => a + M[id].xp, 0) : null;
+    const alvoSet = alvoIds(E, C);
+    const alvoFalta = alvoSet ? [...alvoSet].filter(id => E.topicos[id].estado !== 'aprendido').reduce((a, id) => a + M[id].xp, 0) : null;
     let streak = 0;
     for (let d = (E.xp[diaTxt(hoje)] > 0 ? hoje : hoje - 1); E.xp[diaTxt(d)] > 0 && streak < 1000; d--) streak++;
     return {
@@ -344,7 +356,7 @@
     INTERVALOS, XP_REVISAO, XP_QUIZ, XP_ENTRE_QUIZZES, hojeDia, diaTxt, mapa, novoEstado, migrar, atualizarDisponiveis,
     intervalo, memoria, vencido, diasAteRevisao, aplicarRep, credito, penalizar, registarXP,
     concluirLicao, falharLicao, concluirRevisao, concluirQuiz, antepassados, descendentes, profundidade, cobre,
-    planoDoDia, prioridadeLicoes, iniciarDiagnostico, proximaDiagnostico, respostaDiagnostico, terminarDiagnostico, resumo, xpHoje,
+    planoDoDia, prioridadeLicoes, alvoIds, iniciarDiagnostico, proximaDiagnostico, respostaDiagnostico, terminarDiagnostico, resumo, xpHoje,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   raiz.ACADEMIA_MOTOR = API;

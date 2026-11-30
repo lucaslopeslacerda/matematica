@@ -49,10 +49,10 @@ Depois de alterar `py/engine.py`, corre `python3 build.py`. Depois de alterar um
 
 Em `academia/` há uma área de estudo guiado, inspirada no [Math Academy](https://mathacademy.com/how-our-ai-works):
 
-- **Grafo de conhecimento** de Matemática 1 com as bases que ela usa (28 tópicos, 81 passos): cada tópico só abre quando os pré-requisitos estão aprendidos (*mastery learning*).
+- **Grafo de conhecimento** de Matemática I da LEEC (ISEP), feito a partir das sebentas (Funções, Integrais, Séries), das fichas TP1–TP8 e dos testes/exames, com as bases do livro Preparação M23: 49 tópicos e 129 passos. Cada tópico só abre quando os pré-requisitos estão aprendidos (*mastery learning*) e está marcado como matéria do 1.º ou do 2.º teste.
 - **Lições em passos pequenos**: explicação curta, exemplo resolvido e exercícios gerados pelo SymPy até acertares 2 seguidos em cada passo.
 - **Repetição espaçada por tópico** (intervalos 1, 3, 7, 14, 30… dias) com **crédito implícito**: fazer um tópico avançado conta como revisão parcial dos tópicos simples que ele usa (ideia do FIRe). Falhar penaliza os tópicos que dependem do que falhou.
-- **Fila do dia** com meta em XP (1 XP ≈ 1 minuto), **quizzes** cronometrados e misturados, **diagnóstico** adaptativo, **tópico-alvo** para um teste e **mapa** visual do curso.
+- **Fila do dia** com meta em XP (1 XP ≈ 1 minuto), **quizzes** cronometrados e misturados, **diagnóstico** adaptativo, **preparar para** o 1.º teste / 2.º teste / exame, **simulações de teste** com o tempo real e nota estimada, e **mapa** visual por capítulo.
 - Pistas da IA (sem dar a resposta) com a IA escolhida nas Definições.
 - O progresso fica no browser; dá para exportar/importar em Definições.
 

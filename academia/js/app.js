@@ -94,6 +94,7 @@
     };
     const semDiag = !E.diagnostico && r.aprendidos === 0;
     const opcoesAlvo = C.topicos.map(t => `<option value="${t.id}" ${E.alvo && E.alvo.id === t.id ? 'selected' : ''}>${esc(t.nome)}</option>`).join('');
+    const ultSim = (E.simulados || []).slice(-3).reverse();
     $('#v-hoje').innerHTML = `
       <h1>Hoje</h1>
       <p class="sub">Faz as tarefas pela ordem. O sistema escolhe o que te dá mais aprendizagem por minuto: lições novas quando estás pronto, revisões antes de esqueceres, quizzes de vez em quando.</p>
@@ -117,22 +118,31 @@
             ${r.diasPrevistos ? `<p class="ajuda" style="margin-top:10px">Ao teu ritmo dos últimos 14 dias, acabas o curso em cerca de <b>${r.diasPrevistos} dias</b>.</p>` : ''}
           </div>
           <div class="cartao">
-            <b>Tópico-alvo</b> <span class="ajuda">(opcional)</span>
-            <p class="ajuda" style="margin:4px 0 8px">Para um teste: o sistema dá prioridade ao caminho até este tópico.</p>
-            <select id="alvo" style="width:100%;padding:8px;border-radius:9px;border:1.5px solid var(--linha)"><option value="">— sem alvo —</option>${opcoesAlvo}</select>
+            <b>Preparar para</b> <span class="ajuda">(opcional)</span>
+            <p class="ajuda" style="margin:4px 0 8px">O sistema dá prioridade à matéria desse teste (e às bases de que ela precisa).</p>
+            <select id="alvo" style="width:100%;padding:8px;border-radius:9px;border:1.5px solid var(--linha)"><option value="">— sem alvo —</option>
+              <optgroup label="Testes"><option value="t:1" ${E.alvo && E.alvo.teste === 1 ? 'selected' : ''}>1.º teste (funções, derivadas, primitivas)</option><option value="t:2" ${E.alvo && E.alvo.teste === 2 ? 'selected' : ''}>2.º teste (integrais e séries)</option><option value="t:exame" ${E.alvo && E.alvo.teste === 'exame' ? 'selected' : ''}>Exame (tudo)</option></optgroup>
+              <optgroup label="Um tópico">${opcoesAlvo}</optgroup></select>
             <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><label class="ajuda" style="margin:0">Data do teste</label><input type="date" id="alvo-data" value="${E.alvo && E.alvo.data || ''}" style="flex:1;padding:6px;border-radius:8px;border:1.5px solid var(--linha)"></div>
-            ${E.alvo && r.alvoFalta != null ? `<p class="ajuda" style="margin-top:8px">Faltam ~<b>${r.alvoFalta} XP</b> de lições até ${esc(T[E.alvo.id].nome)}${E.alvo.data ? ` (${diasAte(E.alvo.data)} dias até ao teste: ~${Math.ceil(r.alvoFalta * 1.4 / Math.max(1, diasAte(E.alvo.data)))} XP/dia)` : ''}.</p>` : ''}
+            ${E.alvo && r.alvoFalta != null ? `<p class="ajuda" style="margin-top:8px">Faltam ~<b>${r.alvoFalta} XP</b> de lições para ${E.alvo.id ? esc(T[E.alvo.id].nome) : E.alvo.teste === 'exame' ? 'o exame' : 'o ' + E.alvo.teste + '.º teste'}${E.alvo.data ? ` (${diasAte(E.alvo.data)} dias até ao teste: ~${Math.ceil(r.alvoFalta * 1.4 / Math.max(1, diasAte(E.alvo.data)))} XP/dia)` : ''}.</p>` : ''}
+          </div>
+          <div class="cartao">
+            <b>Simular teste</b>
+            <p class="ajuda" style="margin:4px 0 8px">Perguntas da matéria toda do teste (mesmo a que ainda não estudaste), com o tempo real e sem ajudas. No fim tens uma nota estimada em 20.</p>
+            <div class="botoes" style="margin-top:0"><button class="btn sec peq" data-sim="1">1.º teste · 60 min</button><button class="btn sec peq" data-sim="2">2.º teste · 60 min</button><button class="btn sec peq" data-sim="exame">Exame · 120 min</button></div>
+            ${ultSim.length ? `<p class="ajuda" style="margin-top:8px">Últimas: ${ultSim.map(s => `${s.modo === 'exame' ? 'Exame' : s.modo + '.º teste'} <b>${s.nota.toFixed(1)}</b>`).join(' · ')}</p>` : ''}
           </div>
         </aside>
       </div>`;
+    $$('[data-sim]', $('#v-hoje')).forEach(b => b.onclick = () => iniciarSimulado(b.dataset.sim === 'exame' ? 'exame' : +b.dataset.sim));
     $$('.tarefa', $('#v-hoje')).forEach(b => b.onclick = () => iniciar(plano[+b.dataset.i]));
     if (semDiag) {
       $('#b-diag').onclick = () => iniciarDiagnostico();
       $('#b-zero').onclick = () => { E.diagnostico = { feito: false, saltado: true }; gravar(); vHoje(); };
     }
     $('#alvo').onchange = $('#alvo-data').onchange = () => {
-      const id = $('#alvo').value;
-      E.alvo = id ? { id, data: $('#alvo-data').value || null } : null;
+      const v = $('#alvo').value, data = $('#alvo-data').value || null;
+      E.alvo = !v ? null : v.startsWith('t:') ? { teste: v === 't:exame' ? 'exame' : +v.slice(2), data } : { id: v, data };
       gravar(); vHoje();
     };
   }
@@ -168,6 +178,21 @@
     return { tipo: 'quiz', perguntas, i: 0, respostas: [], inicio: Date.now(), limite: 12 * 60 * 1000 };
   }
 
+  /* Simulação de teste: a estrutura segue os testes reais de 2024/25 e 2025/26 */
+  const POOLS = {
+    1: [[['invdom', 'invfun', 'inveq', 'invval'], 2], [['dominio', 'param'], 1], [['tang', 'derarc'], 1], [['difer'], 1], [['dercomp', 'derinv', 'derpar'], 2], [['primcomp', 'primarc'], 1], [['primtrig', 'primfrac1', 'primfrac2'], 1], [['pvi'], 1]],
+    2: [[['primpartes'], 1], [['primsub', 'intdefsub'], 1], [['area'], 1], [['intdef'], 1], [['sergeo', 'sertel'], 2], [['serriem', 'sercrit'], 1], [['serpot'], 1], [['mac'], 1], [['serpar', 'limsuc'], 1]],
+  };
+  function iniciarSimulado(modo) {
+    const escolher = (pools, fator = 1) => pools.flatMap(([ids, k]) => embaralhar(ids.filter(id => T[id])).slice(0, Math.max(1, Math.round(k * fator))));
+    let ids = modo === 'exame' ? [...escolher(POOLS[1], 0.7), ...escolher(POOLS[2], 0.7)] : escolher(POOLS[modo]);
+    const perguntas = ids.map(id => { const t = T[id]; const k = t.kps.length > 1 ? 1 + Math.floor(Math.random() * (t.kps.length - 1)) : 0; return { id, gen: t.kps[k].gen }; });
+    R = { tipo: 'simulado', modo, perguntas, i: 0, respostas: [], inicio: Date.now(), limite: (modo === 'exame' ? 120 : 60) * 60 * 1000 };
+    location.hash = 'tarefa';
+    if (location.hash === '#tarefa') mostrar();
+    desenhar();
+  }
+
   function iniciarDiagnostico() {
     Mo.iniciarDiagnostico(E, C);
     R = { tipo: 'diagnostico', n: 0, atual: Mo.proximaDiagnostico(E, C) };
@@ -190,7 +215,7 @@
     if (!R) return;
     if (R.tipo === 'licao') return desenharLicao(el);
     if (R.tipo === 'revisao') return desenharRevisao(el);
-    if (R.tipo === 'quiz') return desenharQuiz(el);
+    if (R.tipo === 'quiz' || R.tipo === 'simulado') return desenharQuiz(el);
     if (R.tipo === 'diagnostico') return desenharDiagnostico(el);
   }
 
@@ -206,7 +231,17 @@
   function htmlEnunciado(ex) {
     return `<div class="enunciado-ex">${esc(ex.enunciado).replace(/\$([^$]+)\$/g, (m, l) => tex(l))}<div class="grande">${tex(ex.latex, true)}</div></div>`;
   }
-  const PREF = { expr: '', valor: '', solucoes: 'x =', primitiva: '', fatorizado: '', simplificado: '' };
+  const PREF = { expr: '', valor: '', solucoes: 'x =', primitiva: '', fatorizado: '', simplificado: '', intervalo: '', ponto: '', natureza: '', soma: 'S =', aprox: '≈' };
+  const AJUDA_TIPO = {
+    solucoes: 'Várias soluções: separa com <code>;</code>.',
+    fatorizado: 'Escreve como produto de fatores.',
+    intervalo: 'Intervalos à portuguesa: <code>[1; 3[</code>, <code>]-oo; 2]</code>, reunião com <code>U</code>, ex. <code>]-oo; 2[ U ]3; oo[</code>; sem pontos: <code>R\\{1; 2}</code>. Podes separar os extremos com <code>;</code> ou <code>,</code>.',
+    ponto: 'Ponto: <code>(x; y)</code> ou <code>(x, y)</code>.',
+    natureza: 'Escreve <code>converge</code> ou <code>diverge</code>.',
+    soma: 'Se a série não tiver soma, escreve <code>diverge</code>.',
+    aprox: 'Podes dar o valor exato (fração, com pi) ou um decimal com 3 casas.',
+    primitiva: 'O <code>+ C</code> é opcional. Usa <code>arctan</code>, <code>arcsin</code>, <code>arccot</code>, <code>sec</code>, <code>cosec</code>, <code>cot</code>.',
+  };
 
   /* pergunta com caixa de resposta. opts: {aoResponder(certo, resp, ex), ajuda: bool (pistas IA), naoSei: bool} */
   function montarPergunta(cont, ex, opts) {
@@ -215,7 +250,7 @@
     cont.innerHTML = `${htmlEnunciado(ex)}
       <div class="caixa-resposta"><span class="pre">${esc(ex.prefixo || PREF[ex.tipo] || '')}</span><input id="${id}" autocomplete="off" spellcheck="false" placeholder="${esc(ex.pergunta && ex.pergunta !== ex.prefixo ? ex.pergunta : 'A tua resposta')}"></div>
       <div class="previa-resp" id="${id}-p"></div>
-      <div class="ajuda">Escreve como numa calculadora: <code>^</code>, <code>*</code>, <code>sqrt</code>, <code>ln</code>, <code>e^x</code>, <code>pi</code>, <code>oo</code> = ∞; frações com <code>/</code>. ${ex.tipo === 'solucoes' ? 'Várias soluções: separa com <code>;</code>.' : ''}${ex.tipo === 'fatorizado' ? 'Escreve como produto de fatores.' : ''}</div>
+      <div class="ajuda">Escreve como numa calculadora: <code>^</code>, <code>*</code>, <code>sqrt</code>, <code>ln</code>, <code>e^x</code>, <code>pi</code>, <code>oo</code> = ∞; frações com <code>/</code>; funções: <code>arcsin</code>, <code>arccos</code>, <code>arctan</code>, <code>arccot</code>, <code>sec</code>, <code>cosec</code>, <code>cot</code>. ${AJUDA_TIPO[ex.tipo] || ''}</div>
       <div class="botoes"><button class="btn" id="${id}-v">Verificar</button>${opts.naoSei ? `<button class="btn cinza" id="${id}-n">Não sei</button>` : ''}${opts.ajuda ? `<button class="btn sec" id="${id}-a">🤖 Pista (sem dar a resposta)</button>` : ''}</div>
       <div id="${id}-ia"></div>`;
     mat(cont);
@@ -225,7 +260,7 @@
     inp.oninput = () => {
       clearTimeout(tm);
       tm = setTimeout(() => {
-        if (!eng || !inp.value.trim()) { prev.innerHTML = ''; return; }
+        if (!eng || !inp.value.trim() || ['intervalo', 'ponto', 'natureza'].includes(ex.tipo) || (ex.tipo === 'soma' && /^\s*div/i.test(inp.value))) { prev.innerHTML = ''; return; }
         try {
           const partes = inp.value.split(';').map(s => s.trim()).filter(Boolean);
           prev.innerHTML = partes.map(s => { const r = JSON.parse(eng.previsualizar(s.replace(/^\s*(y|x|f'\(x\))\s*=/, ''))); return r.latex ? tex(r.latex) : ''; }).join(' ; ');
@@ -267,7 +302,7 @@
     return `<div class="feedback ${certo ? 'certo' : 'errado'}">
       <div class="titulo">${certo ? '✓ Certo!' : '✗ Ainda não.'}</div>
       ${nota ? `<div>${esc(nota)}</div>` : ''}
-      ${certo ? '' : `<div class="resposta-final">Resposta: ${tex((ex.prefixo ? ex.prefixo.replace('=', '') + '= ' : ex.tipo === 'solucoes' ? 'x \\in \\{' : '') + ex.certo_latex + (ex.tipo === 'solucoes' && !ex.prefixo ? '\\}' : '') + (ex.tipo === 'primitiva' ? ' + C' : ''))}</div>`}
+      ${certo ? '' : ['natureza', 'soma'].includes(ex.tipo) && /convergente|divergente/.test(ex.certo_latex) ? `<div class="resposta-final">Resposta: <b>${/divergente/.test(ex.certo_latex) ? 'diverge' : 'converge'}</b></div>` : `<div class="resposta-final">Resposta: ${tex((ex.prefixo ? ex.prefixo.replace('=', '') + '= ' : ex.tipo === 'solucoes' ? 'x \\in \\{' : '') + ex.certo_latex + (ex.tipo === 'solucoes' && !ex.prefixo ? '\\}' : '') + (ex.tipo === 'primitiva' ? ' + C' : ''))}</div>`}
       <details ${abrir ? 'open' : ''} style="margin-top:8px"><summary><b>Resolução passo a passo</b></summary>${htmlPassos(ex)}${linkSolver(ex)}</details>
     </div>`;
   }
@@ -387,8 +422,9 @@
   function desenharQuiz(el) {
     clearInterval(relogio);
     const q = R.perguntas[R.i];
-    el.innerHTML = cab(`⏱️ Quiz`, `<span class="relogio" id="relogio"></span>`) +
-      `<div class="cartao"><p class="ajuda">Pergunta ${R.i + 1} de ${R.perguntas.length} · sem pistas e sem correção até ao fim · não sabes? carrega em "Não sei" e segue.</p><div id="perg"><div class="carregar">A gerar…</div></div></div>`;
+    const sim = R.tipo === 'simulado';
+    el.innerHTML = cab(sim ? `📝 Simulação: ${R.modo === 'exame' ? 'exame' : R.modo + '.º teste'}` : `⏱️ Quiz`, `<span class="relogio" id="relogio"></span>`) +
+      `<div class="cartao"><p class="ajuda">Pergunta ${R.i + 1} de ${R.perguntas.length}${sim ? ` · ${tag(T[q.id])} ${esc(T[q.id].nome)}` : ''} · sem pistas e sem correção até ao fim · não sabes? carrega em "Não sei" e segue.</p><div id="perg"><div class="carregar">A gerar…</div></div></div>`;
     ligarSair();
     const tick = () => {
       const resta = R.limite - (Date.now() - R.inicio);
@@ -400,7 +436,7 @@
     };
     tick(); relogio = setInterval(tick, 1000);
     gerar(q.gen, semente(), (ex) => {
-      const c = $('#perg'); if (!c || R.tipo !== 'quiz') return;
+      const c = $('#perg'); if (!c || (R.tipo !== 'quiz' && R.tipo !== 'simulado')) return;
       if (ex.ok === false) { R.respostas.push({ id: q.id, certo: true, ex: null, anulada: true }); R.i++; return R.i >= R.perguntas.length ? fimQuiz() : desenhar(); }
       montarPergunta(c, ex, { ajuda: false, naoSei: true, aoResponder: (certo, resp) => {
         R.respostas.push({ id: q.id, certo, ex, resp });
@@ -415,14 +451,21 @@
     for (let i = R.respostas.length; i < R.perguntas.length; i++) R.respostas.push({ id: R.perguntas[i].id, certo: false, ex: null, resp: '(sem tempo)' });
     const validas = R.respostas.filter(r => !r.anulada);
     const certas = validas.filter(r => r.certo).length;
-    const xp = Math.max(2, Math.round(Mo.XP_QUIZ * certas / Math.max(1, validas.length)));
-    Mo.concluirQuiz(E, C, validas.map(r => ({ id: r.id, certo: r.certo })), hoje(), xp);
+    const sim = R.tipo === 'simulado';
+    const minutos = Math.round((Date.now() - R.inicio) / 60000);
+    const xp = sim ? Math.max(5, Math.min(R.limite / 60000, minutos)) : Math.max(2, Math.round(Mo.XP_QUIZ * certas / Math.max(1, validas.length)));
+    const aprendidas = validas.filter(r => E.topicos[r.id] && E.topicos[r.id].estado === 'aprendido');
+    Mo.concluirQuiz(E, C, aprendidas.map(r => ({ id: r.id, certo: r.certo })), hoje(), xp);
+    const nota = 20 * certas / Math.max(1, validas.length);
+    if (sim) { E.simulados = E.simulados || []; E.simulados.push({ dia: hoje(), modo: R.modo, nota, certas, total: validas.length, minutos }); }
     gravar();
     R.terminado = true;
     const pct = Math.round(100 * certas / Math.max(1, validas.length));
-    $('#v-tarefa').innerHTML = cab('⏱️ Quiz') + `<div class="cartao resumo-final">
-      <div class="grande">${certas}/${validas.length} (${pct}%)</div><p><b>+${xp} XP</b></p>
-      <p class="ajuda">O quiz está calibrado para ~80%. Cada erro marca uma revisão imediata desse tópico.</p>
+    const fracos = sim ? [...new Set(validas.filter(r => !r.certo).map(r => r.id))] : [];
+    $('#v-tarefa').innerHTML = cab(sim ? '📝 Simulação' : '⏱️ Quiz') + `<div class="cartao resumo-final">
+      <div class="grande">${sim ? `${nota.toFixed(1)} / 20` : `${certas}/${validas.length} (${pct}%)`}</div><p>${sim ? `${certas} de ${validas.length} certas · ${minutos} min · ` : ''}<b>+${xp} XP</b></p>
+      <p class="ajuda">${sim ? 'Estimativa grosseira: nos testes reais há cotações diferentes, justificações e escolha múltipla com desconto. Serve para ver a tendência e os temas fracos.' : 'O quiz está calibrado para ~80%. Cada erro marca uma revisão imediata desse tópico.'}</p>
+      ${fracos.length ? `<p>A trabalhar: ${fracos.map(id => `<b>${esc(T[id].nome)}</b>`).join(', ')}</p>` : ''}
       <div class="res-quiz">${validas.map((r, i) => `<details><summary>${r.certo ? '✓' : '✗'} ${esc(T[r.id].nome)}${r.resp ? ` · a tua resposta: <code>${esc(r.resp)}</code>` : ''}</summary>${r.ex ? htmlEnunciado(r.ex) + `<div class="resposta-final">Resposta: ${tex(r.ex.certo_latex)}</div>` + htmlPassos(r.ex) : '<p class="ajuda">Não chegaste a esta pergunta.</p>'}</details>`).join('')}</div>
       <div class="botoes" style="justify-content:center"><button class="btn" id="b-volta">Próxima tarefa →</button></div></div>`;
     mat($('#v-tarefa'));
@@ -464,10 +507,23 @@
 
   // ================================================================ MAPA
   let selecionado = null;
+  let filtroMapa = null;
   function vMapa() {
-    const h = hoje(), prof = Mo.profundidade(C);
+    const h = hoje();
+    if (!filtroMapa) {                         // abre no capítulo da próxima lição
+      const prox = Mo.prioridadeLicoes(E, C, h)[0];
+      filtroMapa = prox ? prox.area : 'tudo';
+    }
+    const noFiltro = (t) => filtroMapa === 'tudo' || t.area === filtroMapa;
+    const fantasmas = new Set();
+    if (filtroMapa !== 'tudo') C.topicos.filter(noFiltro).forEach(t => t.pre.forEach(p => { if (!noFiltro(T[p])) fantasmas.add(p); }));
+    const visiveis = C.topicos.filter(t => noFiltro(t) || fantasmas.has(t.id));
+    const vis = new Set(visiveis.map(t => t.id));
+    const prof = {};
+    const pf = (id) => prof[id] ?? (prof[id] = fantasmas.has(id) ? 0 : (T[id].pre.filter(p => vis.has(p)).length ? 1 + Math.max(...T[id].pre.filter(p => vis.has(p)).map(pf)) : 0));
+    visiveis.forEach(t => pf(t.id));
     const niveis = [];
-    C.topicos.forEach(t => (niveis[prof[t.id]] = niveis[prof[t.id]] || []).push(t));
+    visiveis.forEach(t => (niveis[prof[t.id]] = niveis[prof[t.id]] || []).push(t));
     const W = 168, H = 50, GX = 22, GY = 44, PAD = 20;
     const maxN = Math.max(...niveis.map(n => n.length));
     const larg = PAD * 2 + maxN * W + (maxN - 1) * GX, alt = PAD * 2 + niveis.length * H + (niveis.length - 1) * GY;
@@ -479,17 +535,17 @@
     niveis.forEach(n => n.sort((a, b) => Object.keys(C.areas).indexOf(a.area) - Object.keys(C.areas).indexOf(b.area)));
     colocar();
     for (let volta = 0; volta < 4; volta++) {           // ordenar cada nível pela média dos pré-requisitos (menos cruzamentos)
-      niveis.forEach((n, i) => { if (!i) return; const bc = (t) => t.pre.reduce((a, p) => a + pos[p].x, 0) / t.pre.length; n.sort((a, b) => bc(a) - bc(b)); });
+      niveis.forEach((n, i) => { if (!i) return; const bc = (t) => { const ps = t.pre.filter(p => pos[p]); return ps.length ? ps.reduce((a, p) => a + pos[p].x, 0) / ps.length : pos[t.id].x; }; n.sort((a, b) => bc(a) - bc(b)); });
       colocar();
     }
-    const linhas = C.topicos.flatMap(t => t.pre.map(p => {
+    const linhas = visiveis.flatMap(t => t.pre.filter(p => vis.has(p) && !(fantasmas.has(p) && fantasmas.has(t.id))).map(p => {
       const a = pos[p], b = pos[t.id];
       const x1 = a.x + W / 2, y1 = a.y + H, x2 = b.x + W / 2, y2 = b.y, ym = (y1 + y2) / 2;
       const ativo = selecionado && (selecionado === t.id || selecionado === p);
       return `<path d="M${x1} ${y1} C${x1} ${ym} ${x2} ${ym} ${x2} ${y2 - 4}" fill="none" stroke="${ativo ? '#4f46e5' : '#cbd5e1'}" stroke-width="${ativo ? 2.2 : 1.2}" marker-end="url(#seta${ativo ? 'A' : ''})"/>`;
     })).join('');
     const quebra = (s) => { const p = s.split(' '); let l1 = '', l2 = ''; for (const w of p) { if ((l1 + ' ' + w).trim().length <= 22 && !l2) l1 = (l1 + ' ' + w).trim(); else l2 = (l2 + ' ' + w).trim(); } return [l1, l2.length > 24 ? l2.slice(0, 23) + '…' : l2]; };
-    const nos = C.topicos.map(t => {
+    const nos = visiveis.map(t => {
       const s = E.topicos[t.id], p = pos[t.id], cor = area(t).cor;
       const venc = Mo.vencido(s, t, h);
       const mem = Mo.memoria(s, t, h);
@@ -497,7 +553,7 @@
       const op = s.estado === 'aprendido' ? (0.25 + 0.55 * Math.min(1, s.rep / 5)) : 1;
       const [l1, l2] = quebra(t.nome);
       const txtCor = s.estado === 'bloqueado' ? '#94a3b8' : '#1f2937';
-      return `<g class="no" data-id="${t.id}">
+      return `<g class="no" data-id="${t.id}" ${fantasmas.has(t.id) ? 'opacity="0.45"' : ''}>
         <rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="10" fill="${fill}" fill-opacity="${op}" stroke="${venc ? '#f59e0b' : s.estado === 'bloqueado' ? '#cbd5e1' : cor}" stroke-width="${venc || selecionado === t.id ? 3 : 1.5}" ${s.estado === 'bloqueado' ? 'stroke-dasharray="5 4"' : ''}/>
         <text x="${p.x + W / 2}" y="${p.y + (l2 ? 21 : 29)}" text-anchor="middle" font-size="12" font-weight="600" fill="${txtCor}">${esc(l1)}</text>
         ${l2 ? `<text x="${p.x + W / 2}" y="${p.y + 37}" text-anchor="middle" font-size="12" font-weight="600" fill="${txtCor}">${esc(l2)}</text>` : ''}
@@ -507,6 +563,8 @@
     }).join('');
     $('#v-mapa').innerHTML = `<h1>Mapa do curso</h1>
       <p class="sub">Cada caixa é um tópico; as setas vão do pré-requisito para o tópico que precisa dele. Quanto mais escura, mais repetições acumuladas (memória mais estável). Clica num tópico.</p>
+      <div class="tipos" id="filtro-mapa">${[['tudo', 'Tudo'], ...Object.entries(C.areas).map(([k, a]) => [k, a.nome])].map(([k, n]) => `<button data-f="${k}" class="${filtroMapa === k ? 'ativo' : ''}">${esc(n)} ${k === 'tudo' ? '' : `<small>${C.topicos.filter(t => t.area === k && E.topicos[t.id].estado === 'aprendido').length}/${C.topicos.filter(t => t.area === k).length}</small>`}</button>`).join('')}</div>
+      ${filtroMapa !== 'tudo' ? '<p class="ajuda">As caixas transparentes são pré-requisitos de outros capítulos.</p>' : ''}
       <div class="legenda-mapa">
         ${Object.values(C.areas).map(a => `<span><i style="background:${a.cor};border-color:${a.cor}"></i>${esc(a.nome)}</span>`).join('')}
         <span><i style="background:#fff;border-color:#4f46e5"></i>disponível</span>
@@ -514,13 +572,14 @@
         <span><i style="background:#fff;border:3px solid #f59e0b"></i>revisão vencida</span>
       </div>
       <div>
-        <div class="mapa-wrap"><svg viewBox="0 0 ${larg} ${alt}" style="width:100%;min-width:${Math.round(larg * 0.62)}px;height:auto" role="img" aria-label="Mapa do curso">
+        <div class="mapa-wrap"><svg viewBox="0 0 ${larg} ${alt}" style="width:100%;min-width:${Math.round(larg * (filtroMapa === 'tudo' ? 0.8 : 0.62))}px;height:auto" role="img" aria-label="Mapa do curso">
           <defs><marker id="seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#cbd5e1"/></marker>
           <marker id="setaA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4f46e5"/></marker></defs>
           ${linhas}${nos}</svg></div>
         ${selecionado ? `<aside class="painel-topico" id="painel">${painelTopico()}</aside>` : ''}
       </div>`;
     $$('.no', $('#v-mapa')).forEach(g => g.onclick = () => { selecionado = g.dataset.id; vMapa(); });
+    $$('#filtro-mapa button').forEach(b => b.onclick = () => { filtroMapa = b.dataset.f; vMapa(); });
     ligarPainel();
   }
   function painelTopico() {
@@ -568,7 +627,7 @@
       return `<tr><td>${tag(t)} ${esc(t.nome)}</td><td><span class="estado-pill ${est}">${{ aprendido: 'aprendido', vencido: 'rever', disponivel: 'disponível', bloqueado: 'bloqueado' }[est]}</span></td>
         <td>${s.estado === 'aprendido' ? s.rep.toFixed(1) : ''}</td><td>${d === null ? '' : d === 0 ? 'já' : d + ' d'}</td><td>${s.estado === 'aprendido' ? s.speed.toFixed(2) + '×' : ''}</td></tr>`;
     }).join('');
-    const nomes = { licao: 'Lição', 'licao-falhada': 'Lição (parada)', revisao: 'Revisão', quiz: 'Quiz' };
+    const nomes = { licao: 'Lição', 'licao-falhada': 'Lição (parada)', revisao: 'Revisão', quiz: 'Quiz / simulação' };
     const log = E.log.slice(-25).reverse().map(l => `<tr><td>${Mo.diaTxt(l.dia)}</td><td>${nomes[l.tipo] || l.tipo}</td><td>${l.id ? esc(T[l.id] ? T[l.id].nome : l.id) : ''}</td><td>${l.certas}/${l.total}</td><td>+${l.xp}</td></tr>`).join('');
     $('#v-progresso').innerHTML = `<h1>Progresso</h1>
       <div class="cartao"><b>XP por dia (últimos 14 dias)</b> <span class="ajuda">· meta ${r.meta} XP · média ${r.mediaDia.toFixed(0)} XP/dia</span>
@@ -576,6 +635,7 @@
         <div class="barras-rot">${r.xp14.map(d => `<span>${d.dia.slice(8)}</span>`).join('')}</div></div>
       <div class="cartao"><b>Tópicos</b> <span class="ajuda">· repetições = repetições espaçadas acumuladas; velocidade &gt; 1 = aprendes este tópico mais depressa que o normal</span>
         <div style="overflow-x:auto"><table class="tabela tabela-topicos"><tr><th>Tópico</th><th>Estado</th><th>Repetições</th><th>Próx. revisão</th><th>Velocidade</th></tr>${linhas}</table></div></div>
+      ${(E.simulados || []).length ? `<div class="cartao"><b>Simulações de teste</b><div style="overflow-x:auto"><table class="tabela tabela-topicos"><tr><th>Dia</th><th>Prova</th><th>Nota estimada</th><th>Certas</th><th>Tempo</th></tr>${E.simulados.slice().reverse().map(s => `<tr><td>${Mo.diaTxt(s.dia)}</td><td>${s.modo === 'exame' ? 'Exame' : s.modo + '.º teste'}</td><td><b>${s.nota.toFixed(1)}</b></td><td>${s.certas}/${s.total}</td><td>${s.minutos} min</td></tr>`).join('')}</table></div></div>` : ''}
       <div class="cartao"><b>Últimas atividades</b>${log ? `<div style="overflow-x:auto"><table class="tabela tabela-topicos"><tr><th>Dia</th><th>Tarefa</th><th>Tópico</th><th>Certas</th><th>XP</th></tr>${log}</table></div>` : '<p class="ajuda">Ainda nada.</p>'}</div>`;
   }
 
