@@ -1,4 +1,4 @@
-# Matemática Passo a Passo
+no# Matemática Passo a Passo
 
 Ferramenta pessoal de matemática para estudar: solver passo a passo (como o Symbolab/Mathway), calculadora CAS e guias de estudo com gráficos interativos. Tudo gratuito.
 
@@ -74,3 +74,7 @@ Fica disponível em `https://lucaslopeslacerda.github.io/matematica/`.
 
 Também funciona a abrir o `index.html` diretamente no computador, desde que haja internet para descarregar o motor.
 https://lucaslopeslacerda.github.io/matematica/
+
+
+
+https://lucaslopeslacerda.github.io/matematica/academia/
