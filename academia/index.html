@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Academia — Matemática Passo a Passo</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="css/academia.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
+</head>
+<body>
+<header class="topo"><div class="topo-in">
+  <a class="logo" href="../index.html"><b>∫</b> Matemática Passo a Passo</a>
+  <nav class="nav">
+    <a href="#hoje" data-vista="hoje">Hoje</a>
+    <a href="#mapa" data-vista="mapa">Mapa</a>
+    <a href="#progresso" data-vista="progresso">Progresso</a>
+    <a href="#definicoes" data-vista="definicoes">Definições</a>
+    <a href="../index.html#solver">← Resolver</a>
+  </nav>
+  <div class="estado" id="estado"><i></i><span>A carregar o motor matemático…</span></div>
+</div></header>
+
+<main>
+  <section class="vista" id="v-hoje"></section>
+  <section class="vista" id="v-tarefa"></section>
+  <section class="vista" id="v-mapa"></section>
+  <section class="vista" id="v-progresso"></section>
+  <section class="vista" id="v-definicoes"></section>
+</main>
+<footer class="rodape">Academia: grafo de conhecimento, mastery e repetição espaçada (inspirado no Math Academy). Exercícios gerados e corrigidos pelo SymPy no teu browser. O progresso fica guardado neste browser.</footer>
+
+<script src="../js/engine_src.js"></script>
+<script src="../js/ia.js"></script>
+<script src="js/academia_src.js"></script>
+<script src="js/curso.js"></script>
+<script src="js/motor.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -45,6 +45,28 @@ build.py            gera js/engine_src.js
 
 Depois de alterar `py/engine.py`, corre `python3 build.py`. Depois de alterar um guia em `guias/src/`, corre `python3 guias/gerar.py`.
 
+## Academia (aprender com um sistema tipo Math Academy)
+
+Em `academia/` há uma área de estudo guiado, inspirada no [Math Academy](https://mathacademy.com/how-our-ai-works):
+
+- **Grafo de conhecimento** de Matemática 1 com as bases que ela usa (28 tópicos, 81 passos): cada tópico só abre quando os pré-requisitos estão aprendidos (*mastery learning*).
+- **Lições em passos pequenos**: explicação curta, exemplo resolvido e exercícios gerados pelo SymPy até acertares 2 seguidos em cada passo.
+- **Repetição espaçada por tópico** (intervalos 1, 3, 7, 14, 30… dias) com **crédito implícito**: fazer um tópico avançado conta como revisão parcial dos tópicos simples que ele usa (ideia do FIRe). Falhar penaliza os tópicos que dependem do que falhou.
+- **Fila do dia** com meta em XP (1 XP ≈ 1 minuto), **quizzes** cronometrados e misturados, **diagnóstico** adaptativo, **tópico-alvo** para um teste e **mapa** visual do curso.
+- Pistas da IA (sem dar a resposta) com a IA escolhida nas Definições.
+- O progresso fica no browser; dá para exportar/importar em Definições.
+
+```
+academia/index.html       página da Academia
+academia/js/curso.js      grafo: tópicos, pré-requisitos, pesos, explicações (editar aqui)
+academia/js/motor.js      repetição espaçada, seleção de tarefas, diagnóstico
+academia/js/app.js        interface
+academia/py/academia.py   geradores de exercícios e correção (SymPy)
+academia/build.py         gera academia/js/academia_src.js
+```
+
+Depois de alterar `academia/py/academia.py`, corre `python3 academia/build.py`.
+
 ## Publicar com GitHub Pages
 
 Settings → Pages → Source: *Deploy from a branch* → Branch: `main` / `(root)` → Save.
