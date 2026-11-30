@@ -51,3 +51,4 @@ Settings → Pages → Source: *Deploy from a branch* → Branch: `main` / `(roo
 Fica disponível em `https://lucaslopeslacerda.github.io/matematica/`.
 
 Também funciona a abrir o `index.html` diretamente no computador, desde que haja internet para descarregar o motor.
+https://lucaslopeslacerda.github.io/matematica/
